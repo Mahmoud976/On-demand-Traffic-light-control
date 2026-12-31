@@ -1,231 +1,296 @@
-# 🚦 On-Demand Traffic Light Control System
+<div align="center">
 
-[![Release](https://img.shields.io/github/v/release/Mahmoud976/STM32-Smart-Car-Parking-System)](https://github.com/Mahmoud976/On-demand-Traffic-light-control/releases/tag/v1.0.0)
+<img src="https://capsule-render.vercel.app/api?type=waving&amp;color=0:D97706,50:92400E,100:1C0A02&amp;height=200&amp;section=header&amp;text=On-Demand%20Traffic%20Light&amp;fontSize=52&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=38&amp;desc=Six%20LEDs%2C%20one%20button%2C%20an%20ATmega32A%20and%20a%20crossing%20on%20request&amp;descSize=19&amp;descAlignY=61" width="100%" alt="On-Demand Traffic Light Control"/>
 
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+<a href="https://github.com/Mahmoud976/On-demand-Traffic-light-control">
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=22&amp;pause=1100&amp;color=D97706&amp;center=true&amp;vCenter=true&amp;width=920&amp;height=40&amp;lines=Register+addresses+typed+out+by+hand%2C+no+avr%2Fio.h;A+button+on+INT0+asks+for+a+pedestrian+crossing;Timing+comes+from+Timer0+overflow+counts" alt="Typing animation"/>
+</a>
 
----
+<br/>
 
-## 📌 Project Overview
-An advanced, production-grade embedded system firmware developed by **Mahmoud Saleh**. It implements an intelligent, pedestrian-responsive traffic light controller designed using a strict layered architecture pattern. The system dynamically manages state transitions based on hardware interrupt inputs (Push Button via INT0) while enforcing safety protocols to protect both drivers and pedestrians.
+![C](https://img.shields.io/badge/C-bare%20metal-B45309?style=for-the-badge&logo=c&logoColor=white)
+![AVR](https://img.shields.io/badge/ATmega32A-AVR%208--bit-A71D22?style=for-the-badge&logo=microchip&logoColor=white)
+![Studio](https://img.shields.io/badge/Microchip%20Studio-.cproj-1B6E3C?style=for-the-badge)
+![Proteus](https://img.shields.io/badge/Proteus-simulation-1B6E3C?style=for-the-badge)
 
----
+![Kind](https://img.shields.io/badge/kind-course%20project-B45309?style=flat-square)
+![Interrupt](https://img.shields.io/badge/INT0-rising%20edge-EA580C?style=flat-square)
+![Licence](https://img.shields.io/badge/licence-MIT-2EA44F?style=flat-square)
 
-## 📁 Repository Directory Structure
-The workspace is cleanly structured to isolate hardware dependencies and follow the standard Embedded Systems architectural design:
+<br/>
 
-```text
-📁 On-demand-Traffic-light-control
-├── 📁 Application          <-- High-level system control & State-Machine (app.c/app.h)
-├── 📁 ECUAL                <-- External Components Interface (LED, Button drivers)
-├── 📁 MCAL                 <-- Microcontroller Abstraction Layer (DIO, Timer0, EXTI)
-├── 📁 Utilities            <-- Common Macros, Register maps & Standard Data Types
-├── 📁 proteus              <-- Contains the official Proteus schematic files
-└── 📁 Documentation        <-- Supplementary files and engineering report
-    ├── 📄 circuit.png      <-- System simulation capture preview
-    └── 📄 REPORT.md         <-- Comprehensive engineering document in Markdown
-├── .gitignore              <-- Auto-configured rules for Microchip Studio & Proteus files
-├── LICENSE                 <-- Official MIT License file
-├── project_two.cproj       <-- Microchip Studio configuration project file
-└── README.md               <-- Main repository documentation
+<table align="center">
+<tr>
+<td align="center"><h2>6</h2><sub>LEDs<br/>2 directions</sub></td>
+<td align="center"><h2>1</h2><sub>push button<br/>on INT0</sub></td>
+<td align="center"><h2>4</h2><sub>drivers<br/>DIO · timer · LED · button</sub></td>
+<td align="center"><h2>0</h2><sub>AVR headers<br/>used</sub></td>
+<td align="center"><h2>1</h2><sub>Proteus<br/>schematic</sub></td>
+</tr>
+</table>
 
-```
+<br/>
 
----
+**[Overview](#overview) · [Hardware](#hardware) · [Layers](#layers) · [Normal cycle](#cycle) · [On request](#isr) · [Timing](#timing) · [Build](#build) · [Limits](#limits) · [Layout](#layout) · [Author](#author)**
 
-## 🏗️ Static Architecture Design
-The firmware relies on a vertical **Layered Architecture** to enforce modularity and ensure compliance with SOLID principles.
+</div>
 
-```mermaid
-graph TD
-    subgraph APP_L [Application Layer]
-        APP[app.c / app.h - Central State Machine]
-    end
+<br/>
 
-    subgraph ECUAL_L [ECUAL - Hardware Abstraction]
-        LED[led.c / led.h - LED Driver]
-        BTN[button.c / button.h - Push Button Driver]
-    end
+<a id="overview"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Overview&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Overview"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&amp;size=16&amp;pause=900&amp;color=D97706&amp;center=true&amp;vCenter=true&amp;width=860&amp;height=28&amp;lines=A+traffic+light+that+lets+the+pedestrian+ask" alt="Section subtitle"/>
+</div>
 
-    subgraph MCAL_L [MCAL - Processor Peripheral Abstraction]
-        DIO[dio.c / dio.h - GPIO Registers]
-        TMR[timer.c / timer.h - Hardware Timer0]
-        EXTI[ext_interrupt.c / ext_interrupt.h - INT0]
-    end
+A two-way traffic light for an ATmega32A: six LEDs (three for cars, three for pedestrians) run a fixed green → yellow → red → yellow cycle, and a push button on the external interrupt pin asks for a pedestrian crossing. If the request arrives while the cars have a green or yellow light, the controller stops them, blinks both yellow lights as a warning, gives the pedestrian a green light for a fixed window, blinks again, and returns to the normal cycle.
 
-    subgraph UTILS_L [Static Infrastructure]
-        TYPES[types.h - Standard Width Types]
-        REGS[registers.h - Memory Mapped Registers]
-        BMATH[bit_math.h - Bitwise Macros]
-    end
+Everything is register level. There is no `avr/io.h`: `Utilities/registers.h` spells out the I/O addresses (`PORTA` at `0x3B`, `DDRA` at `0x3A`, and so on), and the interrupt vector is defined with the `ISR` macro in `Utilities/../MCAL/Interrupt LIbrary/interrupts.h`.
 
-    APP --> ECUAL_L
-    ECUAL_L --> MCAL_L
-    MCAL_L -.-> UTILS_L
-    ECUAL_L -.-> UTILS_L
-    APP -.-> UTILS_L
-```
+### 📇 Project card
 
----
+| | |
+|---|---|
+| 🏷 **Type** | Course project, embedded systems, December 2022 |
+| 🎯 **Target** | ATmega32A at 1 MHz |
+| 🧰 **Toolchain** | Microchip Studio (Atmel AVR-GCC 8), `project_two.cproj` |
+| 🧪 **Simulation** | `proteus/Traffic_light_System.pdsprj` |
+| 🧱 **Layers** | `MCAL/` → `ECUAL/` → `Application/` |
+| 📜 **Licence** | MIT |
 
-## 🔌 Hardware Configurations & Pin Mapping
+<br/>
 
-| Peripheral Component | MCU Pin Connection | Port Configuration | Electrical Direction |
-| :--- | :--- | :--- | :--- |
-| **Pedestrian Push Button** | `PORTD - Pin 2` (INT0) | Input | Floating / External Pull-Up |
-| **Cars Green LED** | `PORTA - Pin 0` | Output | Active High |
-| **Cars Yellow LED** | `PORTA - Pin 1` | Output | Active High |
-| **Cars Red LED** | `PORTA - Pin 2` | Output | Active High |
-| **Pedestrian Green LED**| `PORTB - Pin 0` | Output | Active High |
-| **Pedestrian Yellow LED**| `PORTB - Pin 1` | Output | Active High |
-| **Pedestrian Red LED** | `PORTB - Pin 2` | Output | Active High |
+<a id="hardware"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Wiring&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Wiring"/>
+</div>
 
----
+| Part | Pin | Direction | Notes |
+|---|---|---|---|
+| Cars green LED | `PORTA` pin 0 | output | |
+| Cars yellow LED | `PORTA` pin 1 | output | blinks during transitions |
+| Cars red LED | `PORTA` pin 2 | output | |
+| Pedestrian green LED | `PORTB` pin 0 | output | |
+| Pedestrian yellow LED | `PORTB` pin 1 | output | blinks with the cars' yellow |
+| Pedestrian red LED | `PORTB` pin 2 | output | |
+| Request button | `PORTD` pin 2 | input | INT0, rising edge |
 
-## ⚙️ System Flowcharts & Algorithms
+![Circuit](Documentation/circuit.png)
 
-### 1. Normal Mode Cycle
-Continuous autonomous loop executed in the main background thread.
+The wiring above is the schematic captured in `Documentation/circuit.png`; the editable simulation is `proteus/Traffic_light_System.pdsprj`.
 
-```mermaid
-graph LR
-    G[🟢 Cars Green<br>Ped Red] -- 5s --> Y1[🟡 Cars Yellow Blinking<br>Ped Red]
-    Y1 -- 5s --> R[🔴 Cars Red<br>Ped Green]
-    R -- 5s --> Y2[🟡 Cars Yellow Blinking<br>Ped Red]
-    Y2 -- 5s --> G
-```
+<br/>
 
-### 2. Pedestrian On-Demand Handling (Asynchronous ISR Logic)
-Triggered immediately on the hardware external interrupt vector (INT0).
+<a id="layers"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=The%20Layers&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="The Layers"/>
+</div>
 
 ```mermaid
 flowchart TD
-    ISR([Hardware ISR Triggered via INT0]) --> Lock[Set Global Sequence Lock Flag]
-    Lock --> Condition{Check Active Car LED State}
-    
-    Condition -- State == CAR_RED --> ClearCross[Cars Red Stays ON / Pedestrian Green Turns ON]
-    ClearCross --> Hold5s_1[Hold States Safely for 5 Seconds]
-    Hold5s_1 --> TransitionSequence
-    
-    Condition -- State == CAR_GREEN || CAR_YELLOW --> HaltCars[Turn Pedestrian Red ON]
-    HaltCars --> BlinkAllYellow[Blink Both Cars & Pedestrian Yellow LEDs for 5s]
-    BlinkAllYellow --> SwapToSafe[Switch Cars to RED / Pedestrian to GREEN]
-    SwapToSafe --> Hold5s_2[Hold Crosswalk Safely for 5 Seconds]
-    Hold5s_2 --> TransitionSequence
+    MAIN["main.c<br/>APP_init once, APP_start forever"] --> APP["Application/application.c<br/>the light sequence and the ISR"]
+    APP --> LED["ECUAL/Led Driver<br/>led_init · led_on · led_off · led_toggel"]
+    APP --> BTN["ECUAL/Button Driver<br/>button_init · button_read"]
+    APP --> ISR["MCAL/Interrupt LIbrary/interrupts.h<br/>vector names, sei, cli, the ISR macro"]
+    LED --> DIO["MCAL/DIO Driver<br/>DIO_init · DIO_write · DIO_read · DIO_toggel"]
+    BTN --> DIO
+    LED --> TMR["MCAL/Timer Driver<br/>timer_init · timer_start · delay_second"]
+    DIO --> REG["Utilities/registers.h<br/>register addresses, written by hand"]
 
-    TransitionSequence[Turn Cars Red OFF / Keep Pedestrian Green ON] --> FinalBlink[Blink Both Yellow LEDs for 5s to Alert Drivers]
-    FinalBlink --> RestoreNormal[Reset System to Cars Green / Pedestrian Red]
-    RestoreNormal --> Unlock[Clear Global Sequence Lock Flag]
-    Unlock --> Return([Exit ISR to Main Loop])
+    style MAIN fill:#D97706,color:#fff
+    style APP fill:#EA580C,color:#fff
+    style LED fill:#F59E0B,color:#fff
+    style BTN fill:#F59E0B,color:#fff
+    style DIO fill:#B45309,color:#fff
+    style TMR fill:#B45309,color:#fff
 ```
 
----
+| Module | Real API | What it does |
+|---|---|---|
+| `MCAL/DIO Driver` | `DIO_init(pin, port, direction)`, `DIO_write(pin, port, value)`, `DIO_read(pin, port, *value)`, `DIO_toggel(pin, port)` | sets `DDRA..DDRD`, `PORTA..PORTD`, reads `PINA..PIND` through switch cases on a port letter |
+| `MCAL/Timer Driver` | `timer_init()`, `timer_start()`, `timer_stop()`, `delay_second(uint8_t half_second)` | Timer0 in normal mode, counting overflows until the requested number of half-seconds has passed |
+| `MCAL/Interrupt LIbrary` | `EXT_INT_0`, `sei()`, `cli()`, `ISR(vector)` | names the vectors, wraps `sei`/`cli` as inline assembly, and defines the ISR signature |
+| `ECUAL/Led Driver` | `led_init`, `led_on`, `led_off`, `led_toggel` | one line each, on top of DIO |
+| `ECUAL/Button Driver` | `button_init`, `button_read` | configures the pin as an input; the interrupt does the actual detecting |
 
-## 🛠️ Unified API Documentation & Drivers Reference
+Both ECUAL drivers return `OK` or `ERROR` as plain integers; there is no status enum in this project.
 
-Every driver is implemented utilizing defensive programming concepts and returns an explicit error state enum (`EN_ErrorState_t`).
+<br/>
 
-### 1. MCAL Layer APIs
+<a id="cycle"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=The%20Normal%20Cycle&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="The Normal Cycle"/>
+</div>
 
-#### 🔹 DIO Driver (`dio.h`)
-* `EN_ErrorState_t DIO_enInitPin(uint8_t u8PortId, uint8_t u8PinId, uint8_t u8Direction);`
-  * *Description:* Initializes a specific pin direction (INPUT/OUTPUT).
-* `EN_ErrorState_t DIO_enWritePin(uint8_t u8PortId, uint8_t u8PinId, uint8_t u8Value);`
-  * *Description:* Sets a pin state high (1) or low (0).
-* `EN_ErrorState_t DIO_enReadPin(uint8_t u8PortId, uint8_t u8PinId, uint8_t* pu8Value);`
-  * *Description:* Reads the logic level of a targeted input pin.
-* `EN_ErrorState_t DIO_enTogglePin(uint8_t u8PortId, uint8_t u8PinId);`
-  * *Description:* Inverts the current logical state of a pin.
+```mermaid
+stateDiagram-v2
+    [*] --> CarsGreen
+    CarsGreen: green() — cars green on, pedestrian red on
+    CarsYellow: yellow() — cars yellow blinking, pedestrian red on
+    CarsRed: red() — cars red on, pedestrian red on
+    CarsGreen --> CarsYellow : about 10 half-seconds
+    CarsYellow --> CarsRed : 9 half-second blink steps
+    CarsRed --> CarsYellow : about 10 half-seconds
+    CarsYellow --> CarsGreen : blink ends, flag cleared
+```
 
-#### 🔹 Timer Driver (`timer.h`)
-* `EN_ErrorState_t TIMER_enInit(void);`
-  * *Description:* Configures Timer0 peripheral parameters to act in Normal/Overflow mode.
-* `EN_ErrorState_t TIMER_enStart(uint16_t u16Prescaler);`
-  * *Description:* Sets the clock prescaler divider to activate the timer tick.
-* `EN_ErrorState_t TIMER_enStop(void);`
-  * *Description:* Halts the hardware counter.
-* `EN_ErrorState_t TIMER_enSetDelay_ms(uint32_t u32Delay_ms);`
-  * *Description:* Uses a calculated overflow loop blocking algorithm to deliver precise millisecond delays.
+The pedestrian green light is **never** shown in the normal cycle: pedestrians only cross when someone presses the button. `normal_mode()` is `green(); yellow(); red(); yellow();` and `APP_start()` calls it forever, so the loop is one continuous cycle with no idle state.
 
-#### 🔹 External Interrupt Driver (`ext_interrupt.h`)
-* `EN_ErrorState_t EXTI_enInitINT0(uint8_t u8TriggerEdge);`
-  * *Description:* Enables INT0 vector line and maps the triggering edge (Rising/Falling/Any Change).
-* `EN_ErrorState_t EXTI_enSetCallBackINT0(void (*pfCallBackAction)(void));`
-  * *Description:* Stores the application-level function address to safely invoke inside the vector ISR.
+<br/>
 
----
+<a id="isr"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=A%20Crossing%20on%20Request&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="A Crossing on Request"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&amp;size=16&amp;pause=900&amp;color=D97706&amp;center=true&amp;vCenter=true&amp;width=860&amp;height=28&amp;lines=Everything+happens+inside+the+INT0+handler" alt="Section subtitle"/>
+</div>
 
-### 2. ECUAL Layer APIs
+`APP_init()` enables global interrupts, sets `MCUCR` bits 0 and 1 (rising edge on INT0) and `GICR` bit 6 (INT0 enable). The handler is short to read but long to run:
 
-#### 🔹 LED Driver (`led.h`)
-* `EN_ErrorState_t LED_enInit(uint8_t u8LedPort, uint8_t u8LedPin);`
-  * *Description:* Maps the targeted LED hardware port pin and triggers DIO configuration as an Output.
-* `EN_ErrorState_t LED_enTurnOn(uint8_t u8LedPort, uint8_t u8LedPin);`
-  * *Description:* Injects a logical High signal to light up the LED.
-* `EN_ErrorState_t LED_enTurnOff(uint8_t u8LedPort, uint8_t u8LedPin);`
-  * *Description:* Cuts off the voltage signal to dim the LED.
-* `EN_ErrorState_t LED_enBlink_5s(uint8_t u8LedPort1, uint8_t u8LedPin1, uint8_t u8LedPort2, uint8_t u8LedPin2);`
-  * *Description:* Toggles synchronous components back and forth at a stable internal frequency to yield a 5-second blinking warning.
+```c
+ISR(EXT_INT_0){
+    if (flag_no_red)
+        if_not_red();
+}
+```
 
-#### 🔹 Push Button Driver (`button.h`)
-* `EN_ErrorState_t BUTTON_enInit(uint8_t u8BtnPort, uint8_t u8BtnPin);`
-  * *Description:* Provisions the hardware pin line to act as an input line for capturing human responses.
-* `EN_ErrorState_t BUTTON_enGetState(uint8_t u8BtnPort, uint8_t u8BtnPin, uint8_t* pu8State);`
-  * *Description:* Acquires the continuous digital level input value while dealing with logical debouncing.
+`flag_no_red` is set while the cars have a green or yellow light, and cleared when the yellow phase ends. `if_not_red()` then:
 
----
+1. turns the cars' green and yellow off and the pedestrian red on,
+2. calls `convert()`, which blinks both yellow lights together for 9 half-second steps,
+3. turns the pedestrian red off and both the cars' red and the pedestrian green on for 10 half-seconds,
+4. calls `convert()` again as the warning before the cars restart.
 
-## 📐 System Constraints & Critical Timer Calculations
-To achieve absolute timing execution without blocking core operations via uncalibrated delay headers, the system leverages an internal **Timer0 (8-bit resolution)** running with a clock divider prescaler of **1024** at a CPU Frequency of **1 MHz**.
+Because all of that runs inside the ISR with `delay_second()` loops, the main cycle is suspended for the duration and a second press during the crossing cannot start a second one.
 
-### Derived Timing Variables:
-1. **Single Tick Duration ($T_{tick}$):**
-   $$T_{tick} = \frac{\text{Prescaler}}{F_{CPU}} = \frac{1024}{1,000,000 \text{ Hz}} = 1.024 \text{ ms}$$
-2. **Maximum Overflow Metric ($T_{OVF}$):**
-   $$T_{OVF} = 256 \text{ max counts} \times 1.024 \text{ ms} = 262.144 \text{ ms}$$
-3. **Total Overflows for 5-Second Threshold ($5000 \text{ ms}$):**
-   $$\text{Total Overflows} = \frac{5000 \text{ ms}}{262.144 \text{ ms}} \approx 19.07 \text{ Overflows}$$
-4. **Calculated Initial Preload Register Value ($TCNT0$):**
-   $$\text{Preload Ticks} = 256 - (0.0734 \times 256) \approx 237$$
+> [!NOTE]
+> A press while the cars already have a red light does nothing: `red()` does not set `flag_no_red`, so the handler returns immediately. That is the intended behaviour — the pedestrian already has the safest possible state — and it is also why the README calls it a request rather than a command.
 
-*The driver software loads $237$ directly into the $TCNT0$ register at the initialization boundary of the temporal cycle to ensure perfect compliance with the 5000 ms constraint.*
+<br/>
 
----
+<a id="timing"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Timing&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Timing"/>
+</div>
 
-## 🔌 Hardware Simulation (Proteus Workspace)
-The complete schematic simulation workspace is included within the repository inside the `/proteus` folder. You can test the interactive state machine and observe the system response upon triggering the external interrupt.
+The delay is a count of Timer0 overflows, not a calibrated clock:
 
-### Schematic Preview:
-![Project Schematic](Documentation/circuit.png)
+| Quantity | Value |
+|---|---|
+| CPU clock | 1 MHz (default ATmega32A fuse setting, `F_CPU` not overridden in the project) |
+| Timer0 clock | `TCCR0 = 0x01` → prescaler 1, so the timer counts at 1 MHz |
+| One overflow | 256 counts = 256 µs |
+| One unit of `delay_second()` | `2000` overflows ≈ 0.512 s |
+| Green or red phase | 10 units ≈ 5.1 s |
+| Yellow blink | 9 steps of on/off ≈ 4.6 s |
 
----
+The function is named `delay_second` and its parameter is called `half_second`, which is why the code comment says "1 equal half second": one unit is about half a second, and the code passes the number of half-seconds it wants.
 
-## 🧪 Edge Case Verification & User Stories
-* **Story 1 (Normal Cross):** Clicked during Cars' Green light triggers Yellow blinking for 5s, halts cars, and lets pedestrians cross.
-* **Story 2 (Pre-emptive Cross):** Clicked during Cars' Yellow light forces all Yellow lights to blink synchronously for 5s before prioritizing lanes.
-* **Story 3 & 4 (Safe Refusal):** Immediate short press during Cars' Red light or accidental prolonged Long Press is safely avoided by software gates.
-* **Story 5 (Double-Press Mitigation):** Secondary fast click triggers execute the first sequence correctly while locking any incoming interrupt calls to shield runtime context.
+<br/>
 
----
+<a id="build"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Build%20and%20Simulate&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Build and Simulate"/>
+</div>
 
-## 🚀 Execution & Verification
-* **Launch Tools:** Open **Microchip Studio (Atmel Studio)**.
-* **Compile Firmware:** Build the project toolchain to construct the `.hex` application binary file.
-* **Load Circuit:** Access the simulation environment file inside the `/proteus` directory using Labcenter Proteus.
-* **Run Simulation:** Execute the interactive engine to visualize live waveforms and test hardware states.
+```bash
+git clone https://github.com/Mahmoud976/On-demand-Traffic-light-control.git
+```
 
----
+1. Open `project_two.cproj` in **Microchip Studio** (Atmel Studio 7 or later). The project is an AVR-GCC 8 project for `atmega32a`; a newer IDE may offer to convert it, which is expected.
+2. Build with `F7`. The output is `project_two.hex`.
+3. Open `proteus/Traffic_light_System.pdsprj` in **Proteus**, double-click the ATmega32A, and point the program file at the `.hex`.
+4. Run the simulation: the cycle starts immediately, and pressing the button on `PORTD` pin 2 requests a crossing.
 
-## 👨‍💻 Author
-**Mahmoud Saleh**
-* Embedded Software Engineer
-* [GitHub Profile](https://github.com/Mahmoud976)
-* [LinkedIn Profile](https://www.linkedin.com/in/mahmoud-m-saleh/)
----
+From the command line, the same sources build with the AVR toolchain:
 
-## 📜 License
-* Distributed under the **MIT License**.
-* See the `LICENSE` file for more information.
-* This project is completely free to use for educational and commercial purposes.
+```bash
+avr-gcc -mmcu=atmega32a -DF_CPU=1000000UL -Os -o traffic.elf \
+  main.c "Application/application.c" \
+  "MCAL/DIO Driver/dio.c" "MCAL/Timer Driver/timer.c" \
+  "ECUAL/Led Driver/led.c" "ECUAL/Button Driver/button.c"
+avr-objcopy -O ihex traffic.elf traffic.hex
+```
 
+The folder names contain spaces, so quote them.
 
+<br/>
+
+<a id="limits"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Known%20Limits&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Known Limits"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&amp;size=16&amp;pause=900&amp;color=D97706&amp;center=true&amp;vCenter=true&amp;width=860&amp;height=28&amp;lines=Where+the+design+shows+its+age" alt="Section subtitle"/>
+</div>
+
+<details open>
+<summary><b>⚠️ Honest notes</b></summary>
+
+<br/>
+
+| Limit | Detail |
+|---|---|
+| **The whole crossing runs inside the ISR** | `if_not_red()` calls `delay_second()` in a loop, so the CPU sits in the interrupt handler for roughly 20 seconds. Nothing else can run, and any other interrupt stays pending for that long. A flag plus a state machine in `main()` would be the fix. |
+| **No debouncing** | `button_read()` reads the pin and returns; nothing filters contact bounce. In practice the edge-triggered INT0 and the long sequence hide most of it, but it is not handled deliberately. |
+| **Timing is approximate** | The delay counts overflows at 1 MHz with no prescaler and no calibration, so a "5 second" phase is about 5.1 s and drifts with the clock source. |
+| **The cycle has no idle or all-red state** | `normal_mode()` runs green → yellow → red → yellow continuously. The pedestrian red is on for the whole cycle, so a pedestrian only ever sees green during a request. |
+| **One flag instead of a state variable** | `flag_no_red` is set and cleared inside the light functions rather than derived from the current phase, so the behaviour depends on where the sequence happens to be. |
+| **No status enum** | The ECUAL drivers return `OK` / `ERROR` integers; there is no equivalent of the `EN_ErrorState_t` type that the earlier version of this README described. |
+| **No interrupt driver file** | INT0 is configured directly in `APP_init()` through `MCUCR` and `GICR`; the only interrupt code is the vector macro header. |
+| **Microchip Studio project** | The `.cproj` is an older AVR-GCC 8 project; a current IDE may need to convert it, and there is no CMake or Makefile in the repository. |
+| **No tests, no CI** | Verification was by simulation in Proteus. |
+
+</details>
+
+<br/>
+
+<a id="layout"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Repository%20Layout&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Repository Layout"/>
+</div>
+
+```text
+On-demand-Traffic-light-control/
+├── main.c                          # APP_init(), then APP_start() forever
+├── Application/
+│   ├── application.c               # green / yellow / red / convert / if_not_red
+│   └── application.h
+├── MCAL/
+│   ├── DIO Driver/dio.c, dio.h
+│   ├── Timer Driver/timer.c, timer.h
+│   └── Interrupt LIbrary/interrupts.h
+├── ECUAL/
+│   ├── Led Driver/led.c, led.h
+│   └── Button Driver/button.c, button.h
+├── Utilities/
+│   ├── registers.h                 # I/O addresses for the ATmega32A
+│   └── types.h
+├── proteus/Traffic_light_System.pdsprj
+├── Documentation/
+│   ├── circuit.png
+│   └── REPORT.md
+├── project_two.cproj               # Microchip Studio project
+└── LICENSE
+```
+
+<br/>
+
+<a id="author"></a>
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=rect&amp;section=header&amp;text=Author&amp;fontSize=34&amp;color=0:D97706,100:1C0A02&amp;height=70&amp;fontColor=ffffff&amp;animation=scaleIn&amp;fontAlignY=52" width="100%" alt="Author"/>
+</div>
+
+**Mahmoud Saleh** — embedded systems engineer
+[GitHub](https://github.com/Mahmoud976) · [LinkedIn](https://www.linkedin.com/in/mahmoud-m-saleh/)
+
+Licensed under the [MIT License](LICENSE).
+
+<br/>
+
+<div align="center">
+
+<sub>Six LEDs, one button, and a pedestrian who has to ask.</sub>
+
+⭐ **If this project is useful to you, a star helps it reach other embedded engineers.**
+
+<img src="https://capsule-render.vercel.app/api?type=waving&amp;color=0:D97706,50:92400E,100:1C0A02&amp;height=120&amp;section=footer" width="100%" alt="footer"/>
+
+</div>
